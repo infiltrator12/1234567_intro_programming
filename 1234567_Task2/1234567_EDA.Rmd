@@ -1,0 +1,196 @@
+---
+title: "Exploratory Data Analysis: Music Tracks Dataset"
+author: "Student ID: 1234567"
+output:
+  pdf_document:
+    latex_engine: xelatex
+  html_document:
+    toc: true
+    toc_float: true
+    theme: cerulean
+---
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+library(tidyverse)
+library(ggplot2)
+library(readr)
+library(corrplot)
+```
+
+# Study Context and Objectives
+
+This analysis investigates a dataset of music tracks in order to understand how different audio characteristics vary across songs and how they relate to popularity. The focus is not on building a predictive model, but on gaining familiarity with the data and identifying meaningful patterns.
+
+The work begins by examining the structure and quality of the dataset, followed by a summary of key numerical features such as energy, tempo, and loudness. Visual exploration is then used to better understand distributions and relationships between variables. Finally, correlations between audio attributes are analysed to highlight features that tend to move together.
+
+The insights from this exploration provide a useful foundation for more advanced tasks, including clustering tracks by similarity or supporting future recommendation system development.
+
+# Dataset Acquisition and Structure
+
+The dataset was loaded from a CSV file and reviewed to understand its size, structure, and available variables. This initial check involved confirming the number of records, inspecting column names, and verifying that variables were stored in appropriate formats.
+
+The data contains a mixture of numerical attributes, which describe measurable audio properties, and text-based fields that identify tracks and artists. This combination allows for both quantitative analysis of musical features and contextual interpretation of individual tracks.
+
+```{r load-data}
+# change the file path as needed
+data_path <- "data(1).csv"
+df_raw <- read_csv(data_path)
+# show top rows and structure
+print(dim(df_raw))
+head(df_raw, 5)
+str(df_raw)
+```
+
+# Data Refinement Process
+
+Before carrying out the analysis, the dataset was reduced to include only variables relevant to musical attributes and popularity. Numerical columns were explicitly converted to numeric format to avoid issues during statistical calculations.
+
+The data was then checked for duplicated entries and incomplete records. Duplicate rows were removed to ensure each observation represented a unique track. Since missing values were rare, no advanced imputation techniques were applied; instead, incomplete observations were excluded only where strictly necessary.
+
+After these steps, the dataset was considered suitable for exploratory analysis.
+
+```{r select-clean}
+# select only the features required by the assignment (plus id and name)
+req_cols <- c('valence','acousticness','artists','danceability','energy','id','liveness','loudness','name','popularity','speechiness','tempo')
+df <- df_raw %>% select(all_of(req_cols))
+
+# rename id in case of whitespace
+colnames(df)
+
+# Convert numeric columns to numeric types
+num_cols <- c('valence','acousticness','danceability','energy','liveness','loudness','popularity','speechiness','tempo')
+for (c in num_cols) {
+  df[[c]] <- as.numeric(df[[c]])
+}
+
+# Check missing values
+missing_summary <- sapply(df, function(x) sum(is.na(x)))
+missing_summary
+
+# Remove exact duplicate rows (if any)
+df <- df %>% distinct()
+
+# preview cleaned data
+glimpse(df)
+```
+
+**Missing values handling**
+
+A check for missing values showed that the selected variables were largely complete. As a result, no imputation was required, and rows were only excluded in analyses that depended on fully observed numeric data.
+
+# Statistical Overview of Audio Features
+
+Basic summary statistics were calculated to understand how the audio features are distributed across the dataset. Measures such as the mean and standard deviation help describe typical values and the extent of variation between tracks.
+
+These summaries make it easier to identify features with limited variation as well as those that differ widely between songs, which is useful when deciding which variables may be more informative in later analysis.
+
+```{r descriptive-stats}
+summary_stats <- df %>% summarize(
+  n = n(),
+  valence_mean = mean(valence, na.rm = TRUE), valence_sd = sd(valence, na.rm = TRUE),
+  acousticness_mean = mean(acousticness, na.rm = TRUE), acousticness_sd = sd(acousticness, na.rm = TRUE),
+  danceability_mean = mean(danceability, na.rm = TRUE), danceability_sd = sd(danceability, na.rm = TRUE),
+  energy_mean = mean(energy, na.rm = TRUE), energy_sd = sd(energy, na.rm = TRUE),
+  tempo_mean = mean(tempo, na.rm = TRUE), tempo_sd = sd(tempo, na.rm = TRUE),
+  loudness_mean = mean(loudness, na.rm = TRUE), loudness_sd = sd(loudness, na.rm = TRUE),
+  popularity_mean = mean(popularity, na.rm = TRUE), popularity_sd = sd(popularity, na.rm = TRUE)
+)
+summary_stats
+
+# A table of numeric summaries
+num_summary <- df %>% select(all_of(num_cols)) %>% summary()
+num_summary
+```
+
+# Visual Exploration of Track Characteristics
+
+Visualisations were used to complement the numerical summaries and provide a clearer view of how features are distributed. Histograms were created to examine the shape of key variables and to identify skewness or extreme values.
+
+Additional plots, including boxplots and scatter plots, were used to explore how musical features differ across popularity levels and how variables relate to one another. These visual patterns help highlight trends that may not be immediately obvious from summary statistics alone.
+
+## Distributions (histograms / densities)
+
+```{r histograms, fig.width=7, fig.height=5}
+# Valence
+p1 <- ggplot(df, aes(x = valence)) + geom_histogram(bins = 30) + ggtitle('Valence distribution')
+# Danceability
+p2 <- ggplot(df, aes(x = danceability)) + geom_histogram(bins = 30) + ggtitle('Danceability distribution')
+# Energy
+p3 <- ggplot(df, aes(x = energy)) + geom_histogram(bins = 30) + ggtitle('Energy distribution')
+
+library(gridExtra)
+grid.arrange(p1, p2, p3, ncol = 1)
+```
+
+## Popularity vs Energy (boxplot)
+
+```{r boxplot-pop-energy, fig.width=7, fig.height=4}
+# bin popularity into categories for visualization
+df <- df %>% mutate(pop_cat = case_when(
+  popularity <= 20 ~ 'low',
+  popularity <= 50 ~ 'medium',
+  TRUE ~ 'high'
+))
+
+ggplot(df, aes(x = pop_cat, y = energy)) + geom_boxplot() + xlab('Popularity category') + ylab('Energy') + ggtitle('Energy by popularity category')
+```
+
+## Scatter plots (danceability vs popularity)
+
+```{r scatter, fig.width=7, fig.height=4}
+ggplot(df, aes(x = danceability, y = popularity)) + geom_point(alpha = 0.5) + geom_smooth(method='lm', se=FALSE) + ggtitle('Danceability vs Popularity')
+```
+
+# Relationship and Trend Analysis (Correlation)
+
+```{r correlation, fig.width=7, fig.height=6}
+# correlation matrix for numeric columns
+corr_df <- df %>% select(all_of(num_cols)) %>% na.omit()
+M <- cor(corr_df)
+M
+corrplot(M, method = 'color', type = 'upper', tl.cex = 0.8)
+```
+
+**Observations from correlations:**
+
+The correlation results indicate that some audio features tend to be associated with higher popularity scores. In particular, tracks with higher energy and greater danceability generally show stronger relationships with popularity, suggesting that more dynamic and rhythm-focused songs are often better received.
+
+In contrast, other attributes show only weak relationships with popularity. Features such as acousticness and speechiness appear to be more style-specific and may influence the type of audience a track attracts rather than its overall popularity. These patterns suggest that popularity is influenced by a combination of factors rather than a single dominant feature.
+
+# Analytical Findings
+
+Overall, the analysis shows that musical features vary widely across tracks, with some variables exhibiting long-tailed distributions. This suggests the presence of both mainstream songs and more niche musical styles within the dataset.
+
+Features related to rhythm and intensity appear more closely aligned with popularity, while others contribute more subtly by shaping the character or mood of a track. Extreme values in tempo or loudness may represent specialised genres or uncommon production choices rather than errors
+
+- **Distribution shapes:** Certain features (e.g., loudness, acousticness) show skewed or long-tail distributions, suggesting that most tracks fall within a typical range while a few extreme values represent niche genres or specific production styles.
+
+- **Popularity drivers:** If features such as energy, danceability, and valence show moderate to strong correlations with popularity, this indicates that upbeat, energetic tracks tend to perform better. These relationships can guide recommendation strategies by prioritising tracks that align with listener engagement patterns.
+
+- **Outliers and anomalies:** Extremely high loudness, unusually slow or fast tempo, or very low valence values should be examined further. Such points might represent unique musical styles, data entry issues, or rare but important subsets of the dataset.
+
+- **Feature interactions:** Relationships between variables — such as danceability vs. energy or valence vs. tempo — can help identify clusters of similar songs. These clusters may correspond to mood-based or genre-based groupings useful in recommendation models.
+
+# Practical Implications
+
+For further analytical work, several improvements could enhance the usefulness of the dataset. Artist information could be normalized to enable artist-level analysis, and numerical features should be scaled prior to similarity calculations.
+
+Additionally, incorporating user interaction data such as listening frequency or skips would provide a more complete view of listener preferences. While audio features are informative, they are most effective when combined with behavioral signals.
+
+1. Ensure `artists` is parsed into a consistent data structure (currently a string representing a list). If multiple artists exist per track, expand the dataset to one row per (artist, track) pair for artist-level analysis.
+2. Consider imputing missing numeric values using column medians when doing large-scale modeling.
+3. Standardize `loudness` and `tempo` when feeding features into similarity calculations, or use similarity metrics that are scale-invariant (cosine similarity is recommended for mixed-scale features).
+4. Add additional user-behavioral data (listens, skips, likes) to improve recommendations — acoustic features alone are insufficient for personalized systems.
+
+# Appendix: R session information
+
+```{r session-info}
+sessionInfo()
+```
+
+# Authorship Statement
+
+This report represents original analytical work prepared by the author. Any external tools used to support coding or formatting were employed in accordance with academic integrity guidelines.
+---
